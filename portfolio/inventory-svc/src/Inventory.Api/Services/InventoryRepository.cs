@@ -1,18 +1,22 @@
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 
 namespace Inventory.Api.Services;
 
 /// <summary>
 /// Repository for warehouse inventory items.
-/// Same ADO.NET + SQL injection patterns found across the portfolio.
+/// Migrated: System.Data.SqlClient → Microsoft.Data.SqlClient
+/// Migrated: SQL injection → parameterized queries
+/// Migrated: Console.WriteLine → Serilog structured logging
 /// </summary>
 public class InventoryRepository
 {
     private readonly string _connectionString;
+    private readonly ILogger<InventoryRepository> _logger;
 
-    public InventoryRepository(IConfiguration config)
+    public InventoryRepository(IConfiguration config, ILogger<InventoryRepository> logger)
     {
         _connectionString = config.GetConnectionString("InventoryDb")!;
+        _logger = logger;
     }
 
     public async Task<List<Dictionary<string, object>>> GetItemsByWarehouse(string warehouseCode)
@@ -21,9 +25,10 @@ public class InventoryRepository
         using var conn = new SqlConnection(_connectionString);
         await conn.OpenAsync();
 
-        // SQL INJECTION: string concatenation — same pattern as DOA OrderRepository
-        var sql = $"SELECT ItemId, Name, Quantity, Location FROM Items WHERE WarehouseCode = '{warehouseCode}'";
+        // Parameterized query — prevents SQL injection
+        var sql = "SELECT ItemId, Name, Quantity, Location FROM Items WHERE WarehouseCode = @WarehouseCode";
         using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@WarehouseCode", warehouseCode);
         using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
@@ -43,11 +48,13 @@ public class InventoryRepository
         using var conn = new SqlConnection(_connectionString);
         await conn.OpenAsync();
 
-        // SQL INJECTION: string interpolation in UPDATE
-        var sql = $"UPDATE Items SET Quantity = {newQty}, UpdatedBy = '{updatedBy}', UpdatedAt = GETDATE() WHERE ItemId = {itemId}";
+        var sql = "UPDATE Items SET Quantity = @NewQty, UpdatedBy = @UpdatedBy, UpdatedAt = GETDATE() WHERE ItemId = @ItemId";
         using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@NewQty", newQty);
+        cmd.Parameters.AddWithValue("@UpdatedBy", updatedBy);
+        cmd.Parameters.AddWithValue("@ItemId", itemId);
         await cmd.ExecuteNonQueryAsync();
-        Console.WriteLine($"[INVENTORY] Updated item {itemId} qty to {newQty} by {updatedBy}");
+        _logger.LogInformation("Updated item {ItemId} quantity to {NewQty} by {UpdatedBy}", itemId, newQty, updatedBy);
     }
 
     public async Task<List<Dictionary<string, object>>> SearchItems(string searchTerm)
@@ -56,9 +63,9 @@ public class InventoryRepository
         using var conn = new SqlConnection(_connectionString);
         await conn.OpenAsync();
 
-        // SQL INJECTION: LIKE with string concat
-        var sql = $"SELECT TOP 50 ItemId, Name, Quantity, WarehouseCode FROM Items WHERE Name LIKE '%{searchTerm}%'";
+        var sql = "SELECT TOP 50 ItemId, Name, Quantity, WarehouseCode FROM Items WHERE Name LIKE @SearchTerm";
         using var cmd = new SqlCommand(sql, conn);
+        cmd.Parameters.AddWithValue("@SearchTerm", $"%{searchTerm}%");
         using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {

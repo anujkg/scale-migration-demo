@@ -1,13 +1,19 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
-WORKDIR /app
+WORKDIR /src
+COPY src/Inventory.Api/Inventory.Api.csproj src/Inventory.Api/
+RUN dotnet restore src/Inventory.Api/Inventory.Api.csproj
 COPY . .
-RUN dotnet publish src/Inventory.Api/Inventory.Api.csproj -c Release -o /out
+RUN dotnet publish src/Inventory.Api/Inventory.Api.csproj -c Release -o /app/publish
 
-# ISSUE: Using SDK image for runtime — oversized, same as DOA
-FROM mcr.microsoft.com/dotnet/sdk:8.0
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
 WORKDIR /app
-COPY --from=build /out .
-# ISSUE: No non-root user
-# ISSUE: No HEALTHCHECK
+
+# Security: non-root user
+RUN adduser --disabled-password --gecos "" --uid 1000 appuser
+USER appuser
+
+COPY --from=build /app/publish .
 EXPOSE 5001
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+    CMD ["dotnet", "Inventory.Api.dll", "--urls", "http://+:5001/healthz"]
 ENTRYPOINT ["dotnet", "Inventory.Api.dll"]

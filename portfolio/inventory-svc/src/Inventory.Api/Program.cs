@@ -1,21 +1,30 @@
-using System.Data.SqlClient;
-using System.DirectoryServices;
 using Inventory.Api.Services;
+using Microsoft.Identity.Web;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// LDAP auth — same pattern as DOA
-builder.Services.AddSingleton<LdapGroupService>();
-builder.Services.AddSingleton<InventoryRepository>();
-builder.Services.AddSingleton<SmtpAlertService>();
+// Structured logging with Serilog
+builder.Host.UseSerilog((ctx, lc) => lc
+    .ReadFrom.Configuration(ctx.Configuration)
+    .Enrich.FromLogContext());
 
-// SQL connection — password in config, same anti-pattern
-var connStr = builder.Configuration.GetConnectionString("InventoryDb");
-Console.WriteLine($"[STARTUP] Connecting to SQL: {connStr}");
+// Entra ID authentication (replaces LDAP)
+builder.Services.AddMicrosoftIdentityWebApiAuthentication(builder.Configuration, "EntraId");
+
+builder.Services.AddSingleton<EntraGroupService>();
+builder.Services.AddSingleton<InventoryRepository>();
+builder.Services.AddSingleton<AzureEmailAlertService>();
+builder.Services.AddControllers();
+builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
+app.UseSerilogRequestLogging();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
+app.MapHealthChecks("/healthz");
 
-Console.WriteLine("[STARTUP] Inventory API started on port 5001");
+Log.Information("Inventory API started — using Entra ID auth, Azure SQL with Managed Identity");
 app.Run();
