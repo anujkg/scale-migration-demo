@@ -1,19 +1,30 @@
-using System.Data.SqlClient;
-using System.DirectoryServices;
 using HrPortal.Web.Services;
+using Microsoft.Identity.Web;
+using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddSingleton<EmployeeRepository>();
-builder.Services.AddSingleton<LdapAuthService>();
-builder.Services.AddSingleton<SmtpNotificationService>();
+// Structured logging with Serilog
+builder.Host.UseSerilog((ctx, lc) => lc
+    .ReadFrom.Configuration(ctx.Configuration)
+    .Enrich.FromLogContext());
 
-var connStr = builder.Configuration.GetConnectionString("HrDb");
-Console.WriteLine($"[STARTUP] HR Portal connecting to: {connStr}");
+// Entra ID authentication (replaces LDAP)
+builder.Services.AddMicrosoftIdentityWebApiAuthentication(builder.Configuration, "EntraId");
+
+builder.Services.AddSingleton<EmployeeRepository>();
+builder.Services.AddSingleton<EntraAuthService>();
+builder.Services.AddSingleton<AzureEmailNotificationService>();
+builder.Services.AddControllers();
+builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
+app.UseSerilogRequestLogging();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapControllers();
+app.MapHealthChecks("/healthz");
 
-Console.WriteLine("[STARTUP] HR Portal started on port 5002");
+Log.Information("HR Portal started — using Entra ID auth, Azure SQL with Managed Identity");
 app.Run();
